@@ -87,15 +87,14 @@ const cateringNavGroups: {
     items: [
       { label: "Dishes & Menu Recipes", icon: UtensilsCrossed, path: "/mess-catering" },
       { label: "Batch Prep Scaler", icon: ChefHat, path: "/catering/batch-scaler" },
-      { label: "End-of-Day Production & Waste", icon: Recycle, path: "/catering/production-waste" },
     ],
   },
   {
     label: "Pantry & Procurement",
     icon: Package,
     items: [
+      { label: "Cook Orders & Store Dispatch", icon: Truck, path: "/cook-requests" },
       { label: "Grocery Inventory & GRN", icon: Package, path: "/grocery-inventory" },
-      { label: "Cook Requests & POs", icon: ChefHat, path: "/cook-requests" },
     ],
   },
   {
@@ -114,7 +113,6 @@ const cateringNavGroups: {
     items: [
       { label: "Catering BI Reports", icon: BarChart3, path: "/catering/reports" },
       { label: "Culinary AI Directives", icon: Sparkles, path: "/catering/ai-reports" },
-      { label: "Food Waste & Yield Log", icon: Recycle, path: "/catering/production-waste" },
     ],
   },
 ];

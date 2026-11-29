@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/apiClient";
 import { toast } from "@/hooks/use-toast";
 
 // ==========================================
@@ -253,7 +254,7 @@ export function useReceivePOItems() {
   });
 }
 
-// Issue items from store (deduct stock)
+// Issue items from store (atomic backend transaction: deducts stock, logs catering_issues, auto-generates draft PO if low)
 export function useIssueCookRequestItems() {
   const qc = useQueryClient();
   return useMutation({
@@ -262,110 +263,40 @@ export function useIssueCookRequestItems() {
       campId,
       items,
       issuedBy,
+      mealType,
+      cookName,
     }: {
       requestId: string;
       campId: string;
       items: { id: string; ingredient_id: string; issued_qty: number }[];
       issuedBy: string;
+      mealType?: string;
+      cookName?: string;
     }) => {
-      let allFullyIssued = true;
-
-      for (const item of items) {
-        // Update cook_request_items with issued_qty
-        const { error } = await supabase
-          .from("cook_request_items")
-          .update({ issued_qty: item.issued_qty })
-          .eq("id", item.id);
-        if (error) throw error;
-
-        // Deduct from catering_stock
-        const { data: existing } = await supabase
-          .from("catering_stock")
-          .select("id, stock_out, balance")
-          .eq("camp_id", campId)
-          .eq("ingredient_id", item.ingredient_id)
-          .maybeSingle();
-
-        if (existing) {
-          await supabase
-            .from("catering_stock")
-            .update({ stock_out: (existing.stock_out || 0) + item.issued_qty })
-            .eq("id", existing.id);
-        }
-      }
-
-      // Check if all items are fully issued
-      const { data: allItems } = await supabase
-        .from("cook_request_items")
-        .select("approved_qty, issued_qty, required_qty")
-        .eq("request_id", requestId);
-
-      if (allItems) {
-        allFullyIssued = allItems.every(
-          (i) => (i.issued_qty || 0) >= (i.approved_qty || (i as any).required_qty || 0)
-        );
-      }
-
-      const newStatus = allFullyIssued ? "completed" : "partially_issued";
-      await supabase
-        .from("cook_requests")
-        .update({ status: newStatus, issued_by: issuedBy, issued_at: new Date().toISOString() })
-        .eq("id", requestId);
-
-      // Check for low stock and auto-generate PO
-      const shortItems: any[] = [];
-      for (const item of items) {
-        const { data: stock } = await supabase
-          .from("catering_stock")
-          .select("*, ingredients(name, unit, unit_cost)")
-          .eq("camp_id", campId)
-          .eq("ingredient_id", item.ingredient_id)
-          .maybeSingle();
-
-        if (stock && (stock.balance || 0) <= stock.min_level) {
-          shortItems.push({
-            ingredient_id: item.ingredient_id,
-            required_qty: stock.min_level * 2 - (stock.balance || 0),
-            ordered_qty: stock.min_level * 2 - (stock.balance || 0),
-            unit_cost: stock.ingredients?.unit_cost || 0,
-            total_cost: (stock.min_level * 2 - (stock.balance || 0)) * (stock.ingredients?.unit_cost || 0),
-          });
-        }
-      }
-
-      if (shortItems.length > 0) {
-        const poNumber = `PO-${Date.now().toString(36).toUpperCase()}`;
-        const totalAmount = shortItems.reduce((s, i) => s + i.total_cost, 0);
-        const { data: po, error: poErr } = await supabase
-          .from("purchase_orders")
-          .insert({
-            camp_id: campId,
-            po_number: poNumber,
-            status: "draft",
-            total_amount: totalAmount,
-            created_by: issuedBy,
-            notes: "Auto-generated due to low stock after cook request issuance",
-          })
-          .select()
-          .single();
-
-        if (!poErr && po) {
-          const poItems = shortItems.map((i) => ({ ...i, po_id: po.id }));
-          await supabase.from("purchase_order_items").insert(poItems);
-        }
-      }
-
-      return { status: newStatus, shortItems: shortItems.length };
+      const result = await api.post<{ status: string; shortItemsCount?: number }>("/cook-requests/issue", {
+        requestId,
+        campId,
+        items,
+        issuedBy,
+        mealType,
+        cookName,
+      });
+      return {
+        status: result?.status || "completed",
+        shortItems: result?.shortItemsCount || 0,
+      };
     },
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ["cook-requests"] });
       qc.invalidateQueries({ queryKey: ["cook-request-items"] });
       qc.invalidateQueries({ queryKey: ["catering-stock"] });
+      qc.invalidateQueries({ queryKey: ["catering-issues"] });
+      qc.invalidateQueries({ queryKey: ["catering-cost-summary"] });
       qc.invalidateQueries({ queryKey: ["purchase-orders"] });
       const msg =
         data.shortItems > 0
-          ? `Items issued. ${data.shortItems} items are low — Purchase Order auto-generated!`
-          : "Items issued from store successfully";
+          ? `Groceries sent & stock deducted! ${data.shortItems} item(s) dropped below min level — Draft PO auto-generated.`
+          : "Groceries sent to cook & inventory deducted automatically.";
       toast({ title: msg });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),

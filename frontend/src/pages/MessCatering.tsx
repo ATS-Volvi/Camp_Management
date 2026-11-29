@@ -149,11 +149,10 @@ export default function MessCatering() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setRamadanMode(!ramadanMode)}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              ramadanMode
-                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-                : "bg-muted text-muted-foreground border border-transparent hover:text-foreground"
-            }`}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${ramadanMode
+              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+              : "bg-muted text-muted-foreground border border-transparent hover:text-foreground"
+              }`}
           >
             <Sparkles size={13} />
             {ramadanMode ? "🌙 Ramadan Mode ON" : "Ramadan Mode"}
@@ -1847,11 +1846,10 @@ function InventoryTab({
               <button
                 type="button"
                 onClick={() => setViewMode("shelf")}
-                className={`text-xs px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-all ${
-                  viewMode === "shelf"
-                    ? "bg-card text-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className={`text-xs px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-all ${viewMode === "shelf"
+                  ? "bg-card text-foreground shadow-xs font-bold"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
               >
                 <span>🗄️</span>
                 <span className="hidden sm:inline">Pantry Shelf</span>
@@ -1859,11 +1857,10 @@ function InventoryTab({
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
-                className={`text-xs px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-all ${
-                  viewMode === "table"
-                    ? "bg-card text-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                className={`text-xs px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1.5 transition-all ${viewMode === "table"
+                  ? "bg-card text-foreground shadow-xs font-bold"
+                  : "text-muted-foreground hover:text-foreground"
+                  }`}
               >
                 <span>📋</span>
                 <span className="hidden sm:inline">Table View</span>
@@ -2434,7 +2431,7 @@ function CostReports({ campId, camps }: { campId: string; camps: any[] }) {
 // FOOD WASTAGE TAB (Portions & Reverse-BOM Yield Reconciliation)
 // ==========================================
 function WastageTab({ campId, camps, mealTypes }: { campId: string; camps: any[]; mealTypes: string[] }) {
-  const [mode, setMode] = useState<"portions" | "manual">("portions");
+  const [mode, setMode] = useState<"portions" | "manual">("manual");
   const { data: stock = [] } = useCateringStock(campId || undefined);
   const [wastageDate, setWastageDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const { data: wastageRecords = [] } = useFoodWastage(campId || undefined, undefined);
@@ -2514,119 +2511,119 @@ function WastageTab({ campId, camps, mealTypes }: { campId: string; camps: any[]
         />
       ) : (
         <div className="space-y-6">
-      {/* Summary */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="stat-card">
-          <p className="text-xs text-muted-foreground">Total Wastage Records</p>
-          <p className="text-2xl font-bold">{(wastageRecords || []).length}</p>
-        </div>
-        <div className="stat-card">
-          <p className="text-xs text-muted-foreground">Total Wastage Cost</p>
-          <p className="text-2xl font-bold text-destructive">SAR {totalWastageCost.toFixed(2)}</p>
-        </div>
-        <div className="stat-card">
-          <p className="text-xs text-muted-foreground">Top Wasted Category</p>
-          <p className="text-2xl font-bold">
-            {(() => {
-              const catMap = new Map<string, number>();
-              (wastageRecords || []).forEach((w: any) => {
-                const cat = w.ingredients?.category || "Other";
-                catMap.set(cat, (catMap.get(cat) || 0) + w.wasted_qty * w.unit_cost);
-              });
-              const sorted = [...catMap.entries()].sort((a, b) => b[1] - a[1]);
-              return sorted[0]?.[0] || "—";
-            })()}
-          </p>
-        </div>
-      </div>
-
-      {/* Log Wastage Form */}
-      <div className="stat-card">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-semibold flex items-center gap-2"><Recycle size={16} className="text-destructive" /> Food Wastage Log</h3>
-          <button onClick={() => { setShowForm(!showForm); if (!showForm && items.length === 0) addItem(); }} className="text-xs bg-destructive text-destructive-foreground px-3 py-1.5 rounded-lg flex items-center gap-1">
-            <Plus size={12} /> Log Wastage
-          </button>
-        </div>
-
-        {showForm && (
-          <div className="mb-4 p-4 bg-destructive/5 border border-destructive/20 rounded-lg space-y-3">
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-medium block mb-1">Camp</label>
-                <select value={formCamp} onChange={e => setFormCamp(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card">
-                  <option value="">Select...</option>
-                  {camps.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium block mb-1">Meal Type</label>
-                <select value={formMeal} onChange={e => setFormMeal(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card">
-                  {mealTypes.map(m => <option key={m}>{m}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium block mb-1">Date</label>
-                <input type="date" value={formDate} onChange={e => setFormDate(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card" />
-              </div>
+          {/* Summary */}
+          <div className="grid grid-cols-3 gap-4">
+            <div className="stat-card">
+              <p className="text-xs text-muted-foreground">Total Wastage Records</p>
+              <p className="text-2xl font-bold">{(wastageRecords || []).length}</p>
             </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium">Wasted Items</label>
-                <button onClick={addItem} className="text-xs text-primary hover:underline flex items-center gap-1"><Plus size={12} /> Add Item</button>
-              </div>
-              {items.map((item, i) => (
-                <div key={i} className="grid grid-cols-4 gap-2 items-center">
-                  <select value={item.ingredient_id} onChange={e => updateItem(i, "ingredient_id", e.target.value)} className="border rounded px-2 py-1.5 text-sm bg-card">
-                    <option value="">Select ingredient...</option>
-                    {(ingredients || []).map((ing: any) => <option key={ing.id} value={ing.id}>{ing.name} ({ing.unit})</option>)}
-                  </select>
-                  <input type="number" step="0.01" value={item.wasted_qty} onChange={e => updateItem(i, "wasted_qty", +e.target.value)} placeholder="Qty wasted" className="border rounded px-2 py-1.5 text-sm bg-card" />
-                  <input value={item.reason} onChange={e => updateItem(i, "reason", e.target.value)} placeholder="Reason (optional)" className="border rounded px-2 py-1.5 text-sm bg-card" />
-                  <button onClick={() => removeItem(i)} className="text-destructive p-1"><Trash2 size={14} /></button>
-                </div>
-              ))}
+            <div className="stat-card">
+              <p className="text-xs text-muted-foreground">Total Wastage Cost</p>
+              <p className="text-2xl font-bold text-destructive">SAR {totalWastageCost.toFixed(2)}</p>
             </div>
-
-            <div className="flex gap-2">
-              <button onClick={handleSubmit} disabled={createWastage.isPending} className="text-xs bg-destructive text-destructive-foreground px-4 py-1.5 rounded">Save Wastage</button>
-              <button onClick={() => { setShowForm(false); setItems([]); }} className="text-xs px-3 py-1.5 rounded border">Cancel</button>
+            <div className="stat-card">
+              <p className="text-xs text-muted-foreground">Top Wasted Category</p>
+              <p className="text-2xl font-bold">
+                {(() => {
+                  const catMap = new Map<string, number>();
+                  (wastageRecords || []).forEach((w: any) => {
+                    const cat = w.ingredients?.category || "Other";
+                    catMap.set(cat, (catMap.get(cat) || 0) + w.wasted_qty * w.unit_cost);
+                  });
+                  const sorted = [...catMap.entries()].sort((a, b) => b[1] - a[1]);
+                  return sorted[0]?.[0] || "—";
+                })()}
+              </p>
             </div>
           </div>
-        )}
 
-        {/* Wastage records table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b text-left text-muted-foreground">
-              <th className="pb-2 font-medium">Date</th>
-              <th className="pb-2 font-medium">Camp</th>
-              <th className="pb-2 font-medium">Meal</th>
-              <th className="pb-2 font-medium">Ingredient</th>
-              <th className="pb-2 font-medium text-right">Qty Wasted</th>
-              <th className="pb-2 font-medium text-right">Cost (SAR)</th>
-              <th className="pb-2 font-medium">Reason</th>
-            </tr></thead>
-            <tbody>
-              {(wastageRecords || []).map((w: any) => (
-                <tr key={w.id} className="border-b last:border-0">
-                  <td className="py-2">{format(new Date(w.wastage_date), "dd MMM yyyy")}</td>
-                  <td>{w.camps?.name || "—"}</td>
-                  <td>{w.meal_type}</td>
-                  <td className="font-medium">{w.ingredients?.name}</td>
-                  <td className="text-right">{w.wasted_qty} {w.ingredients?.unit}</td>
-                  <td className="text-right text-destructive font-medium">{(w.wasted_qty * w.unit_cost).toFixed(2)}</td>
-                  <td className="text-xs text-muted-foreground">{w.reason || "—"}</td>
-                </tr>
-              ))}
-              {(!wastageRecords || wastageRecords.length === 0) && (
-                <tr><td colSpan={7} className="py-4 text-center text-muted-foreground">No wastage records</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+          {/* Log Wastage Form */}
+          <div className="stat-card">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-semibold flex items-center gap-2"><Recycle size={16} className="text-destructive" /> Food Wastage Log</h3>
+              <button onClick={() => { setShowForm(!showForm); if (!showForm && items.length === 0) addItem(); }} className="text-xs bg-destructive text-destructive-foreground px-3 py-1.5 rounded-lg flex items-center gap-1">
+                <Plus size={12} /> Log Wastage
+              </button>
+            </div>
+
+            {showForm && (
+              <div className="mb-4 p-4 bg-destructive/5 border border-destructive/20 rounded-lg space-y-3">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-medium block mb-1">Camp</label>
+                    <select value={formCamp} onChange={e => setFormCamp(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card">
+                      <option value="">Select...</option>
+                      {camps.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium block mb-1">Meal Type</label>
+                    <select value={formMeal} onChange={e => setFormMeal(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card">
+                      {mealTypes.map(m => <option key={m}>{m}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium block mb-1">Date</label>
+                    <input type="date" value={formDate} onChange={e => setFormDate(e.target.value)} className="w-full border rounded px-2 py-1.5 text-sm bg-card" />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium">Wasted Items</label>
+                    <button onClick={addItem} className="text-xs text-primary hover:underline flex items-center gap-1"><Plus size={12} /> Add Item</button>
+                  </div>
+                  {items.map((item, i) => (
+                    <div key={i} className="grid grid-cols-4 gap-2 items-center">
+                      <select value={item.ingredient_id} onChange={e => updateItem(i, "ingredient_id", e.target.value)} className="border rounded px-2 py-1.5 text-sm bg-card">
+                        <option value="">Select ingredient...</option>
+                        {(ingredients || []).map((ing: any) => <option key={ing.id} value={ing.id}>{ing.name} ({ing.unit})</option>)}
+                      </select>
+                      <input type="number" step="0.01" value={item.wasted_qty} onChange={e => updateItem(i, "wasted_qty", +e.target.value)} placeholder="Qty wasted" className="border rounded px-2 py-1.5 text-sm bg-card" />
+                      <input value={item.reason} onChange={e => updateItem(i, "reason", e.target.value)} placeholder="Reason (optional)" className="border rounded px-2 py-1.5 text-sm bg-card" />
+                      <button onClick={() => removeItem(i)} className="text-destructive p-1"><Trash2 size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <button onClick={handleSubmit} disabled={createWastage.isPending} className="text-xs bg-destructive text-destructive-foreground px-4 py-1.5 rounded">Save Wastage</button>
+                  <button onClick={() => { setShowForm(false); setItems([]); }} className="text-xs px-3 py-1.5 rounded border">Cancel</button>
+                </div>
+              </div>
+            )}
+
+            {/* Wastage records table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b text-left text-muted-foreground">
+                  <th className="pb-2 font-medium">Date</th>
+                  <th className="pb-2 font-medium">Camp</th>
+                  <th className="pb-2 font-medium">Meal</th>
+                  <th className="pb-2 font-medium">Ingredient</th>
+                  <th className="pb-2 font-medium text-right">Qty Wasted</th>
+                  <th className="pb-2 font-medium text-right">Cost (SAR)</th>
+                  <th className="pb-2 font-medium">Reason</th>
+                </tr></thead>
+                <tbody>
+                  {(wastageRecords || []).map((w: any) => (
+                    <tr key={w.id} className="border-b last:border-0">
+                      <td className="py-2">{format(new Date(w.wastage_date), "dd MMM yyyy")}</td>
+                      <td>{w.camps?.name || "—"}</td>
+                      <td>{w.meal_type}</td>
+                      <td className="font-medium">{w.ingredients?.name}</td>
+                      <td className="text-right">{w.wasted_qty} {w.ingredients?.unit}</td>
+                      <td className="text-right text-destructive font-medium">{(w.wasted_qty * w.unit_cost).toFixed(2)}</td>
+                      <td className="text-xs text-muted-foreground">{w.reason || "—"}</td>
+                    </tr>
+                  ))}
+                  {(!wastageRecords || wastageRecords.length === 0) && (
+                    <tr><td colSpan={7} className="py-4 text-center text-muted-foreground">No wastage records</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

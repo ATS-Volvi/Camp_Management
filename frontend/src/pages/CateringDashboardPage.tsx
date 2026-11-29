@@ -772,15 +772,15 @@ export default function CateringDashboardPage() {
         </button>
 
         <button
-          onClick={() => navigate("/catering/production-waste")}
+          onClick={() => navigate("/cook-requests")}
           className="flex items-center gap-3 p-3 rounded-xl bg-card border border-border/80 hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-all text-left group shadow-2xs"
         >
           <div className="h-9 w-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-            <Recycle size={18} />
+            <ChefHat size={18} />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-bold text-foreground truncate">Production & Waste Log</p>
-            <p className="text-[11px] text-muted-foreground truncate">Reverse-BOM reconciliation</p>
+            <p className="text-xs font-bold text-foreground truncate">Cook Orders &amp; Dispatch</p>
+            <p className="text-[11px] text-muted-foreground truncate">Request &amp; send groceries</p>
           </div>
         </button>
 

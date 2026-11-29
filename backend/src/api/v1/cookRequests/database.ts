@@ -80,27 +80,77 @@ class CookRequestsDatabase {
     }
 
     static async issueCookRequestTransaction(data: any) {
-        const { requestId, campId, items, issuedBy } = data;
+        const { requestId, campId, items, issuedBy, mealType, cookName } = data;
         const pool = Database.getPool();
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
 
+            const issuedLineItems: { ingredient_id: string; issued_qty: number; unit_cost: number }[] = [];
+
             for (const item of items) {
-                await client.query(
-                    `UPDATE cook_request_items SET issued_qty = $1 WHERE id = $2`,
-                    [item.issued_qty, item.id]
+                const qty = Number(item.issued_qty) || 0;
+                const { rows: reqItemRows } = await client.query(
+                    `UPDATE cook_request_items
+                     SET issued_qty = $1,
+                         approved_qty = COALESCE(approved_qty, $1)
+                     WHERE id = $2
+                     RETURNING unit_cost`,
+                    [qty, item.id]
                 );
 
-                const stockRes = await client.query(
-                    `SELECT id, stock_out FROM catering_stock WHERE camp_id = $1 AND ingredient_id = $2`,
-                    [campId, item.ingredient_id]
+                if (qty > 0) {
+                    const stockRes = await client.query(
+                        `SELECT id, stock_out FROM catering_stock WHERE camp_id = $1 AND ingredient_id = $2`,
+                        [campId, item.ingredient_id]
+                    );
+                    if (stockRes.rows.length > 0) {
+                        const existing = stockRes.rows[0];
+                        await client.query(
+                            `UPDATE catering_stock SET stock_out = COALESCE(stock_out, 0) + $1, updated_at = NOW() WHERE id = $2`,
+                            [qty, existing.id]
+                        );
+                    } else {
+                        await client.query(
+                            `INSERT INTO catering_stock (camp_id, ingredient_id, opening_stock, stock_in, stock_out, min_level)
+                             VALUES ($1, $2, 0, 0, $3, 5)`,
+                            [campId, item.ingredient_id, qty]
+                        );
+                    }
+
+                    let unitCost = Number(reqItemRows[0]?.unit_cost) || 0;
+                    if (!unitCost) {
+                        const { rows: ingRows } = await client.query(
+                            `SELECT unit_cost FROM ingredients WHERE id = $1`,
+                            [item.ingredient_id]
+                        );
+                        unitCost = Number(ingRows[0]?.unit_cost) || 0;
+                    }
+                    issuedLineItems.push({ ingredient_id: item.ingredient_id, issued_qty: qty, unit_cost: unitCost });
+                }
+            }
+
+            // Record catering_issues & catering_issue_items so Dashboard & Cost Reports stay in sync
+            if (issuedLineItems.length > 0) {
+                const totalCost = issuedLineItems.reduce((sum, li) => sum + li.issued_qty * li.unit_cost, 0);
+                const { rows: reqMeta } = await client.query(
+                    `SELECT meal_type FROM cook_requests WHERE id = $1`,
+                    [requestId]
                 );
-                if (stockRes.rows.length > 0) {
-                    const existing = stockRes.rows[0];
+                const resolvedMeal = mealType || reqMeta[0]?.meal_type || 'Daily';
+                const { rows: issueRows } = await client.query(
+                    `INSERT INTO catering_issues (camp_id, request_id, issue_date, meal_type, cook_name, issued_by, total_cost)
+                     VALUES ($1, $2, CURRENT_DATE, $3, $4, $5, $6)
+                     RETURNING id`,
+                    [campId, requestId, resolvedMeal, cookName || 'Kitchen Staff', issuedBy || null, totalCost]
+                );
+                const issueId = issueRows[0].id;
+
+                for (const li of issuedLineItems) {
                     await client.query(
-                        `UPDATE catering_stock SET stock_out = $1 WHERE id = $2`,
-                        [(existing.stock_out || 0) + item.issued_qty, existing.id]
+                        `INSERT INTO catering_issue_items (issue_id, ingredient_id, issued_qty, unit_cost)
+                         VALUES ($1, $2, $3, $4)`,
+                        [issueId, li.ingredient_id, li.issued_qty, li.unit_cost]
                     );
                 }
             }
@@ -110,12 +160,12 @@ class CookRequestsDatabase {
                 [requestId]
             );
 
-            const allFullyIssued = allItems.every(i => (i.issued_qty || 0) >= (i.approved_qty || i.required_qty || 0));
+            const allFullyIssued = allItems.every(i => (Number(i.issued_qty) || 0) >= (Number(i.approved_qty) || Number(i.required_qty) || 0));
             const newStatus = allFullyIssued ? 'completed' : 'partially_issued';
 
             await client.query(
                 `UPDATE cook_requests SET status = $1, issued_by = $2, issued_at = NOW() WHERE id = $3`,
-                [newStatus, issuedBy, requestId]
+                [newStatus, issuedBy || null, requestId]
             );
 
             const shortItems: any[] = [];
@@ -128,15 +178,17 @@ class CookRequestsDatabase {
                 );
                 if (stockRes.rows.length > 0) {
                     const stock = stockRes.rows[0];
-                    const balance = (stock.stock_in || 0) - (stock.stock_out || 0);
-                    if (balance <= (stock.min_level || 0)) {
-                        const required = (stock.min_level || 5) * 2 - balance;
+                    const balance = (Number(stock.opening_stock) || 0) + (Number(stock.stock_in) || 0) - (Number(stock.stock_out) || 0);
+                    const minLevel = Number(stock.min_level) || 0;
+                    if (balance <= minLevel) {
+                        const targetLevel = Math.max(minLevel, 5) * 2;
+                        const required = Math.max(1, targetLevel - balance);
                         shortItems.push({
                             ingredient_id: item.ingredient_id,
                             required_qty: required,
                             ordered_qty: required,
-                            unit_cost: stock.unit_cost || 0,
-                            total_cost: required * (stock.unit_cost || 0)
+                            unit_cost: Number(stock.unit_cost) || 0,
+                            total_cost: required * (Number(stock.unit_cost) || 0)
                         });
                     }
                 }
@@ -147,8 +199,8 @@ class CookRequestsDatabase {
                 const totalAmount = shortItems.reduce((s, i) => s + i.total_cost, 0);
                 const poRes = await client.query(
                     `INSERT INTO purchase_orders (camp_id, po_number, status, total_amount, created_by, notes) 
-                     VALUES ($1, $2, 'draft', $3, $4, 'Auto-generated due to low stock after cook request issuance') RETURNING id`,
-                    [campId, poNumber, totalAmount, issuedBy]
+                     VALUES ($1, $2, 'draft', $3, $4, 'Auto-generated due to low stock after cook request dispatch') RETURNING id`,
+                    [campId, poNumber, totalAmount, issuedBy || null]
                 );
                 const poId = poRes.rows[0].id;
 

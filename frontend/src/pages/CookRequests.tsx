@@ -16,7 +16,9 @@ import {
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { useCamps } from "@/hooks/useInventory";
-import { useMealMenuTemplates, useCateringStock } from "@/hooks/useCatering";
+import { useMealMenuTemplates, useCateringStock, useIngredients } from "@/hooks/useCatering";
+import { DISH_RECIPES } from "@/data/dishRecipes";
+import { matchesDishIngredient } from "@/pages/MessCatering";
 import {
   useCookRequests,
   useCookRequestItems,
@@ -51,6 +53,11 @@ export default function CookRequests() {
 
   // Create request state
   const [showCreate, setShowCreate] = useState(false);
+  const [requestMode, setRequestMode] = useState<"dish" | "template">("dish");
+  const [dishEntries, setDishEntries] = useState<{ id: string; dishKey: string; mealType: string; headCount: number }[]>([
+    { id: "d1", dishKey: Object.keys(DISH_RECIPES)[0] || "", mealType: "Lunch", headCount: 100 },
+  ]);
+  const [qtyOverrides, setQtyOverrides] = useState<Record<string, number>>({});
   const [bfCount, setBfCount] = useState(0);
   const [lunchCount, setLunchCount] = useState(0);
   const [dinnerCount, setDinnerCount] = useState(0);
@@ -65,6 +72,7 @@ export default function CookRequests() {
   const [showReceive, setShowReceive] = useState(false);
 
   const { data: requests } = useCookRequests(campId || undefined);
+  const { data: ingredientsMaster = [] } = useIngredients();
   const { data: bfTemplates } = useMealMenuTemplates("Breakfast");
   const { data: lunchTemplates } = useMealMenuTemplates("Lunch");
   const { data: dinnerTemplates } = useMealMenuTemplates("Dinner");
@@ -78,9 +86,59 @@ export default function CookRequests() {
   const updatePOStatus = useUpdatePurchaseOrderStatus();
   const receivePO = useReceivePOItems();
 
-  // Generate items from all 3 meal templates
+  const dishOptions = useMemo(
+    () =>
+      Object.keys(DISH_RECIPES)
+        .map((k) => ({
+          key: k,
+          label: k.replace(/\b\w/g, (c) => c.toUpperCase()),
+          ingredientsCount: DISH_RECIPES[k].length,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    []
+  );
+
+  const campStockByIngredient = useMemo(() => {
+    const map: Record<string, number> = {};
+    (stock || []).forEach((s: any) => {
+      map[s.ingredient_id] = Number(s.balance ?? 0);
+    });
+    return map;
+  }, [stock]);
+
+  // Generate items from either Dish Recipes + Headcount OR Meal Templates
   const generatedItems = useMemo(() => {
     const items: any[] = [];
+    if (requestMode === "dish") {
+      dishEntries.forEach((entry) => {
+        if (!entry.dishKey || !entry.headCount || entry.headCount <= 0) return;
+        const recipe = DISH_RECIPES[entry.dishKey] || [];
+        recipe.forEach((ri) => {
+          const exact = ingredientsMaster.find(
+            (ing: any) => ing.name?.toLowerCase().trim() === ri.name.toLowerCase().trim()
+          );
+          const matched =
+            exact ||
+            ingredientsMaster.find((ing: any) => matchesDishIngredient(ing.name, ri.name));
+          if (!matched) return;
+          const baseReq = Math.ceil(ri.qty_per_person * entry.headCount * 100) / 100;
+          items.push({
+            ingredient_id: matched.id,
+            meal_type: entry.mealType,
+            dish_name: entry.dishKey.replace(/\b\w/g, (c) => c.toUpperCase()),
+            qty_per_person: ri.qty_per_person,
+            required_qty: baseReq,
+            unit_cost: Number(matched.unit_cost) || 0,
+            name: matched.name || ri.name,
+            unit: matched.unit || ri.unit,
+            category: matched.category || "",
+            headCount: entry.headCount,
+          });
+        });
+      });
+      return items;
+    }
+
     const addMealItems = (templates: any[] | undefined, mealType: string, headCount: number) => {
       if (!templates || !headCount) return;
       templates.forEach((t: any) => {
@@ -101,9 +159,9 @@ export default function CookRequests() {
     addMealItems(lunchTemplates, "Lunch", lunchCount);
     addMealItems(dinnerTemplates, "Dinner", dinnerCount);
     return items;
-  }, [bfTemplates, lunchTemplates, dinnerTemplates, bfCount, lunchCount, dinnerCount]);
+  }, [requestMode, dishEntries, ingredientsMaster, bfTemplates, lunchTemplates, dinnerTemplates, bfCount, lunchCount, dinnerCount]);
 
-  // Consolidated grocery list (merge same ingredients across meals)
+  // Consolidated grocery list (merge same ingredients across dishes/meals, applying any manual qty overrides)
   const consolidatedItems = useMemo(() => {
     const map: Record<string, any> = {};
     generatedItems.forEach((item) => {
@@ -113,12 +171,71 @@ export default function CookRequests() {
         map[item.ingredient_id] = { ...item };
       }
     });
-    return Object.values(map);
-  }, [generatedItems]);
+    return Object.values(map).map((item: any) => ({
+      ...item,
+      required_qty:
+        qtyOverrides[item.ingredient_id] !== undefined
+          ? qtyOverrides[item.ingredient_id]
+          : Math.ceil(item.required_qty * 100) / 100,
+    }));
+  }, [generatedItems, qtyOverrides]);
 
   const handleCreateRequest = () => {
-    if (!campId || (bfCount === 0 && lunchCount === 0 && dinnerCount === 0)) {
-      toast({ title: "Please select camp and enter head count for at least one meal", variant: "destructive" });
+    if (!campId) {
+      toast({ title: "Please select a camp first", variant: "destructive" });
+      return;
+    }
+    if (requestMode === "dish") {
+      if (consolidatedItems.length === 0) {
+        toast({ title: "Please add at least one dish with headcount > 0", variant: "destructive" });
+        return;
+      }
+      const dishSummary = dishEntries
+        .filter((d) => d.dishKey && d.headCount > 0)
+        .map((d) => `${d.mealType}: ${d.dishKey.replace(/\b\w/g, (c) => c.toUpperCase())} (${d.headCount} pax)`)
+        .join(" | ");
+      const mealTotals = { Breakfast: 0, Lunch: 0, Dinner: 0 } as Record<string, number>;
+      dishEntries.forEach((d) => {
+        if (d.headCount > 0) {
+          mealTotals[d.mealType] = Math.max(mealTotals[d.mealType] || 0, d.headCount);
+        }
+      });
+      const totalHead = Math.max(...dishEntries.map((d) => d.headCount || 0), 0);
+      const items = consolidatedItems.map((g: any) => ({
+        ingredient_id: g.ingredient_id,
+        meal_type: g.meal_type,
+        qty_per_person: g.qty_per_person,
+        required_qty: g.required_qty,
+        unit_cost: g.unit_cost,
+      }));
+      createRequest.mutate(
+        {
+          request: {
+            camp_id: campId,
+            meal_type: dishEntries[0]?.mealType || "Lunch",
+            head_count: totalHead,
+            bf_head_count: mealTotals.Breakfast,
+            lunch_head_count: mealTotals.Lunch,
+            dinner_head_count: mealTotals.Dinner,
+            status: "pending",
+            requested_by: user?.id,
+            notes: newNotes ? `${dishSummary} — ${newNotes}` : dishSummary,
+          },
+          items,
+        },
+        {
+          onSuccess: () => {
+            setShowCreate(false);
+            setNewNotes("");
+            setQtyOverrides({});
+          },
+        }
+      );
+      return;
+    }
+
+    if (bfCount === 0 && lunchCount === 0 && dinnerCount === 0) {
+      toast({ title: "Please enter head count for at least one meal", variant: "destructive" });
       return;
     }
     const totalHead = Math.max(bfCount, lunchCount, dinnerCount);
@@ -251,13 +368,18 @@ export default function CookRequests() {
                               <Eye className="h-3 w-3" />
                             </Button>
                             {r.status === "pending" && (
-                              <Button size="sm" variant="default" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("approve"); }}>
-                                <CheckCircle className="h-3 w-3 mr-1" /> Approve
-                              </Button>
+                              <>
+                                <Button size="sm" variant="default" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}>
+                                  <Truck className="h-3 w-3 mr-1" /> Send Groceries
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("approve"); }}>
+                                  <CheckCircle className="h-3 w-3 mr-1" /> Approve
+                                </Button>
+                              </>
                             )}
                             {(r.status === "approved" || r.status === "partially_issued") && (
-                              <Button size="sm" variant="secondary" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}>
-                                <Truck className="h-3 w-3 mr-1" /> Issue
+                              <Button size="sm" variant="default" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}>
+                                <Truck className="h-3 w-3 mr-1" /> Send Groceries
                               </Button>
                             )}
                           </div>
@@ -290,27 +412,139 @@ export default function CookRequests() {
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>New Daily Cook Request (BF + Lunch + Dinner)</DialogTitle>
+            <DialogTitle className="flex items-center justify-between gap-2 flex-wrap">
+              <span>New Cook Ingredient Order</span>
+              <div className="flex items-center gap-1 bg-muted p-1 rounded-lg text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setRequestMode("dish")}
+                  className={`px-2.5 py-1 rounded-md transition-colors ${requestMode === "dish" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground"}`}
+                >
+                  🍛 By Dish &amp; Headcount
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequestMode("template")}
+                  className={`px-2.5 py-1 rounded-md transition-colors ${requestMode === "template" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground"}`}
+                >
+                  📋 Daily Meal Templates
+                </button>
+              </div>
+            </DialogTitle>
           </DialogHeader>
 
-          <div className="grid grid-cols-4 gap-4">
-            <div>
-              <label className="text-sm font-medium text-foreground">Breakfast Head Count</label>
-              <Input type="number" value={bfCount} onChange={(e) => setBfCount(Number(e.target.value))} placeholder="0" />
+          {requestMode === "dish" ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-muted-foreground">
+                  Select each dish and headcount. Required groceries are calculated from the recipe and deducted when the inventory guy sends the order.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setDishEntries((prev) => [
+                      ...prev,
+                      { id: `d-${Date.now()}`, dishKey: dishOptions[0]?.key || "", mealType: "Lunch", headCount: 100 },
+                    ])
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Dish
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                {dishEntries.map((entry, idx) => (
+                  <div key={entry.id} className="grid grid-cols-12 gap-2 items-end p-2.5 rounded-lg border bg-muted/20">
+                    <div className="col-span-3 sm:col-span-2">
+                      <label className="text-[11px] font-medium text-muted-foreground">Meal</label>
+                      <select
+                        value={entry.mealType}
+                        onChange={(e) =>
+                          setDishEntries((prev) => prev.map((d, i) => (i === idx ? { ...d, mealType: e.target.value } : d)))
+                        }
+                        className="w-full h-9 border rounded-md px-2 text-xs bg-background"
+                      >
+                        <option value="Breakfast">Breakfast</option>
+                        <option value="Lunch">Lunch</option>
+                        <option value="Dinner">Dinner</option>
+                        <option value="Suhoor">Suhoor</option>
+                        <option value="Iftar">Iftar</option>
+                      </select>
+                    </div>
+                    <div className="col-span-6 sm:col-span-6">
+                      <label className="text-[11px] font-medium text-muted-foreground">Dish Recipe</label>
+                      <select
+                        value={entry.dishKey}
+                        onChange={(e) =>
+                          setDishEntries((prev) => prev.map((d, i) => (i === idx ? { ...d, dishKey: e.target.value } : d)))
+                        }
+                        className="w-full h-9 border rounded-md px-2 text-xs bg-background"
+                      >
+                        {dishOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label} ({opt.ingredientsCount} ingredients)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-span-2 sm:col-span-3">
+                      <label className="text-[11px] font-medium text-muted-foreground">Headcount (Pax)</label>
+                      <Input
+                        type="number"
+                        min={1}
+                        className="h-9 text-xs"
+                        value={entry.headCount}
+                        onChange={(e) =>
+                          setDishEntries((prev) =>
+                            prev.map((d, i) => (i === idx ? { ...d, headCount: Number(e.target.value) } : d))
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="col-span-1 flex justify-end">
+                      {dishEntries.length > 1 && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-9 w-9 text-destructive"
+                          onClick={() => setDishEntries((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          <XCircle className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-muted-foreground">Kitchen Notes (optional)</label>
+                <Input value={newNotes} onChange={(e) => setNewNotes(e.target.value)} placeholder="e.g. Shift A special order" className="h-9 text-xs mt-1" />
+              </div>
             </div>
-            <div>
-              <label className="text-sm font-medium text-foreground">Lunch Head Count</label>
-              <Input type="number" value={lunchCount} onChange={(e) => setLunchCount(Number(e.target.value))} placeholder="0" />
+          ) : (
+            <div className="grid grid-cols-4 gap-4">
+              <div>
+                <label className="text-sm font-medium text-foreground">Breakfast Head Count</label>
+                <Input type="number" value={bfCount} onChange={(e) => setBfCount(Number(e.target.value))} placeholder="0" />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-foreground">Lunch Head Count</label>
+                <Input type="number" value={lunchCount} onChange={(e) => setLunchCount(Number(e.target.value))} placeholder="0" />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-foreground">Dinner Head Count</label>
+                <Input type="number" value={dinnerCount} onChange={(e) => setDinnerCount(Number(e.target.value))} placeholder="0" />
+              </div>
+              <div>
+                <label className="text-sm font-medium text-foreground">Notes</label>
+                <Input value={newNotes} onChange={(e) => setNewNotes(e.target.value)} placeholder="Optional notes" />
+              </div>
             </div>
-            <div>
-              <label className="text-sm font-medium text-foreground">Dinner Head Count</label>
-              <Input type="number" value={dinnerCount} onChange={(e) => setDinnerCount(Number(e.target.value))} placeholder="0" />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-foreground">Notes</label>
-              <Input value={newNotes} onChange={(e) => setNewNotes(e.target.value)} placeholder="Optional notes" />
-            </div>
-          </div>
+          )}
 
           {/* Meal-wise breakdown */}
           {generatedItems.length > 0 && (
@@ -364,25 +598,47 @@ export default function CookRequests() {
                     <TableRow>
                       <TableHead>Ingredient</TableHead>
                       <TableHead>Category</TableHead>
-                      <TableHead>Total Required</TableHead>
+                      <TableHead>In Stock</TableHead>
+                      <TableHead>Send / Required Qty</TableHead>
                       <TableHead>Unit</TableHead>
                       <TableHead>Unit Cost</TableHead>
                       <TableHead>Total Cost</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {consolidatedItems.map((item: any, idx: number) => (
-                      <TableRow key={idx}>
-                        <TableCell className="font-medium">{item.name}</TableCell>
-                        <TableCell>{item.category}</TableCell>
-                        <TableCell className="font-bold">{item.required_qty.toFixed(2)}</TableCell>
-                        <TableCell>{item.unit}</TableCell>
-                        <TableCell>{item.unit_cost}</TableCell>
-                        <TableCell className="font-medium">{(item.required_qty * item.unit_cost).toFixed(2)}</TableCell>
-                      </TableRow>
-                    ))}
+                    {consolidatedItems.map((item: any, idx: number) => {
+                      const inStock = campStockByIngredient[item.ingredient_id] ?? 0;
+                      const isShort = inStock < item.required_qty;
+                      return (
+                        <TableRow key={idx} className={isShort ? "bg-destructive/5" : ""}>
+                          <TableCell className="font-medium">{item.name}</TableCell>
+                          <TableCell>{item.category}</TableCell>
+                          <TableCell className={isShort ? "text-destructive font-bold" : "text-emerald-600 font-semibold"}>
+                            {inStock} {item.unit}
+                          </TableCell>
+                          <TableCell className="font-bold">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min={0}
+                              className="w-24 h-7 text-xs font-bold"
+                              value={item.required_qty}
+                              onChange={(e) =>
+                                setQtyOverrides((prev) => ({
+                                  ...prev,
+                                  [item.ingredient_id]: Number(e.target.value),
+                                }))
+                              }
+                            />
+                          </TableCell>
+                          <TableCell>{item.unit}</TableCell>
+                          <TableCell>{item.unit_cost}</TableCell>
+                          <TableCell className="font-medium">{(item.required_qty * item.unit_cost).toFixed(2)}</TableCell>
+                        </TableRow>
+                      );
+                    })}
                     <TableRow className="bg-muted/50 font-bold">
-                      <TableCell colSpan={5} className="text-right">Grand Total:</TableCell>
+                      <TableCell colSpan={6} className="text-right">Grand Total:</TableCell>
                       <TableCell>
                         {consolidatedItems.reduce((s: number, i: any) => s + i.required_qty * i.unit_cost, 0).toFixed(2)} SAR
                       </TableCell>
@@ -396,7 +652,7 @@ export default function CookRequests() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
             <Button onClick={handleCreateRequest} disabled={createRequest.isPending}>
-              <Send className="mr-2 h-4 w-4" /> Submit Daily Request
+              <Send className="mr-2 h-4 w-4" /> Submit Cook Order
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -441,7 +697,7 @@ function ApprovalDialog({
         items.map((i: any) => ({
           ...i,
           approved_qty: i.approved_qty ?? i.required_qty,
-          issued_qty: i.issued_qty ?? 0,
+          issued_qty: i.issued_qty && i.issued_qty > 0 ? i.issued_qty : (i.approved_qty ?? i.required_qty ?? 0),
         }))
       );
     }
@@ -588,7 +844,16 @@ function ApprovalDialog({
 
   const handleIssue = () => {
     const issuedItems = localItems.map((i: any) => ({ id: i.id, ingredient_id: i.ingredient_id, issued_qty: i.issued_qty }));
-    issueItems.mutate({ requestId, campId, items: issuedItems, issuedBy: userId }, { onSuccess: onClose });
+    issueItems.mutate(
+      {
+        requestId,
+        campId,
+        items: issuedItems,
+        issuedBy: userId,
+        mealType: request?.meal_type || "Daily",
+      },
+      { onSuccess: onClose }
+    );
   };
 
   const mealIcons: Record<string, string> = { Breakfast: "🌅", Lunch: "☀️", Dinner: "🌙" };
@@ -778,8 +1043,9 @@ function ApprovalDialog({
             </>
           )}
           {mode === "issue" && (
-            <Button size="sm" onClick={handleIssue} disabled={issueItems.isPending}>
-              <Truck className="mr-1 h-4 w-4" /> Issue from Store
+            <Button size="sm" onClick={handleIssue} disabled={issueItems.isPending} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Truck className="mr-1.5 h-4 w-4" />
+              {issueItems.isPending ? "Sending & Deducting..." : "Confirm Order & Send Groceries (Auto-Deduct Stock)"}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={generatePDF}>
