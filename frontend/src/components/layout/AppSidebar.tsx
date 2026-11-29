@@ -94,7 +94,6 @@ const cateringNavGroups: {
     label: "Pantry & Procurement",
     icon: Package,
     items: [
-      { label: "Visual Pantry Shelf", icon: Layers, path: "/catering/pantry-shelf" },
       { label: "Grocery Inventory & GRN", icon: Package, path: "/grocery-inventory" },
       { label: "Cook Requests & POs", icon: ChefHat, path: "/cook-requests" },
     ],
