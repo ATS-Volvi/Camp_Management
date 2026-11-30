@@ -859,13 +859,19 @@ function ApprovalDialog({
   const [localItems, setLocalItems] = useState<any[]>([]);
   const [rejectionReason, setRejectionReason] = useState("");
 
-  useMemo(() => {
-    if (items && localItems.length === 0) {
+  useEffect(() => {
+    if (items) {
       setLocalItems(
         items.map((i: any) => ({
           ...i,
-          approved_qty: i.approved_qty ?? i.required_qty,
-          issued_qty: i.issued_qty && i.issued_qty > 0 ? i.issued_qty : (i.approved_qty ?? i.required_qty ?? 0),
+          required_qty: Number(i.required_qty) || 0,
+          qty_per_person: Number(i.qty_per_person) || 0,
+          unit_cost: Number(i.unit_cost ?? i.ingredients?.unit_cost) || 0,
+          approved_qty: Number(i.approved_qty ?? i.required_qty) || 0,
+          issued_qty:
+            Number(i.issued_qty) > 0
+              ? Number(i.issued_qty)
+              : Number(i.approved_qty ?? i.required_qty) || 0,
         }))
       );
     }
@@ -873,7 +879,7 @@ function ApprovalDialog({
 
   const stockMap = useMemo(() => {
     const map: Record<string, number> = {};
-    stock?.forEach((s: any) => { map[s.ingredient_id] = s.balance || 0; });
+    stock?.forEach((s: any) => { map[s.ingredient_id] = Number(s.balance) || 0; });
     return map;
   }, [stock]);
 
@@ -893,17 +899,19 @@ function ApprovalDialog({
     const map: Record<string, any> = {};
     localItems.forEach((item) => {
       const key = item.ingredient_id;
-      const qty = mode === "issue" ? item.issued_qty : (mode === "approve" ? item.approved_qty : item.required_qty);
+      const qty = Number(mode === "issue" ? item.issued_qty : (mode === "approve" ? item.approved_qty : item.required_qty)) || 0;
+      const qtyPerPerson = Number(item.qty_per_person) || 0;
+      const rate = Number(item.unit_cost || item.ingredients?.unit_cost) || 0;
       if (map[key]) {
-        map[key].totalQty += (qty || 0);
-        map[key].qtyPerPerson += (item.qty_per_person || 0);
+        map[key].totalQty += qty;
+        map[key].qtyPerPerson += qtyPerPerson;
       } else {
         map[key] = {
           name: item.ingredients?.name || "Unknown",
           unit: item.ingredients?.unit || "",
-          qtyPerPerson: item.qty_per_person || 0,
-          totalQty: qty || 0,
-          rate: item.unit_cost || item.ingredients?.unit_cost || 0,
+          qtyPerPerson,
+          totalQty: qty,
+          rate,
         };
       }
     });
@@ -911,8 +919,8 @@ function ApprovalDialog({
   }, [localItems, mode]);
 
   const grandTotal = localItems.reduce((s: number, i: any) => {
-    const qty = mode === "issue" ? i.issued_qty : (mode === "approve" ? i.approved_qty : i.required_qty);
-    return s + (qty || 0) * (i.unit_cost || 0);
+    const qty = Number(mode === "issue" ? i.issued_qty : (mode === "approve" ? i.approved_qty : i.required_qty)) || 0;
+    return s + qty * (Number(i.unit_cost) || 0);
   }, 0);
 
   const campName = request?.camps?.name || "Camp";
@@ -971,11 +979,16 @@ function ApprovalDialog({
     autoTable(doc, {
       startY: y,
       head: [["#", "Item Name", "UOM", "Qty/Person", "Total Qty", "Rate (SAR)", "Total Price (SAR)"]],
-      body: consolidatedGrocery.map((item: any, idx: number) => [
-        (idx + 1).toString(), item.name, item.unit, item.qtyPerPerson.toFixed(3),
-        item.totalQty.toFixed(2), item.rate.toFixed(2), (item.totalQty * item.rate).toFixed(2),
-      ]),
-      foot: [["", "", "", "", "", "Grand Total:", grandTotal.toFixed(2) + " SAR"]],
+      body: consolidatedGrocery.map((item: any, idx: number) => {
+        const qpp = Number(item.qtyPerPerson) || 0;
+        const tq = Number(item.totalQty) || 0;
+        const r = Number(item.rate) || 0;
+        return [
+          (idx + 1).toString(), item.name, item.unit, qpp.toFixed(3),
+          tq.toFixed(2), r.toFixed(2), (tq * r).toFixed(2),
+        ];
+      }),
+      foot: [["", "", "", "", "", "Grand Total:", Number(grandTotal || 0).toFixed(2) + " SAR"]],
       theme: "grid",
       headStyles: { fillColor: [39, 174, 96], fontSize: 8 },
       bodyStyles: { fontSize: 8 },
