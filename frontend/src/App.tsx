@@ -47,7 +47,6 @@ import MealManagement from "./pages/MealManagement";
 import FoodCancellation from "./pages/FoodCancellation";
 import DepartmentLunch from "./pages/DepartmentLunch";
 import DepartmentLunchRates from "./pages/DepartmentLunchRates";
-import EnterpriseCateringHub from "./pages/EnterpriseCateringHub";
 import CateringDynamicReports from "./pages/CateringDynamicReports";
 import CateringDashboardPage from "./pages/CateringDashboardPage";
 import VisualPantryShelfPage from "./pages/VisualPantryShelfPage";
@@ -165,22 +164,8 @@ const App = () => (
                 <Route path="/catering-dashboard" element={<Navigate to="/catering/dashboard" replace />} />
                 <Route path="/catering/pantry-command-center" element={<Navigate to="/grocery-inventory" replace />} />
                 <Route path="/pantry-command-center" element={<Navigate to="/grocery-inventory" replace />} />
-                <Route
-                  path="/catering/enterprise-hub"
-                  element={
-                    <ErrorBoundary fallbackTitle="Enterprise Catering Hub Error">
-                      <EnterpriseCateringHub />
-                    </ErrorBoundary>
-                  }
-                />
-                <Route
-                  path="/catering/executive-hub"
-                  element={
-                    <ErrorBoundary fallbackTitle="Enterprise Catering Hub Error">
-                      <EnterpriseCateringHub />
-                    </ErrorBoundary>
-                  }
-                />
+                <Route path="/catering/enterprise-hub" element={<Navigate to="/catering/dashboard" replace />} />
+                <Route path="/catering/executive-hub" element={<Navigate to="/catering/dashboard" replace />} />
                 <Route
                   path="/catering/reports"
                   element={

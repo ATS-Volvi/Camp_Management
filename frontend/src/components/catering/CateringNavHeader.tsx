@@ -42,7 +42,7 @@ export default function CateringNavHeader({
         navigate(`/grocery-inventory${query}`);
         break;
       case "enterprise-hub":
-        navigate(`/catering/enterprise-hub${query}`);
+        navigate(`/cook-requests${query}`);
         break;
       case "reports":
         navigate(`/catering/reports${query}`);
@@ -77,9 +77,9 @@ export default function CateringNavHeader({
     },
     {
       id: "enterprise-hub",
-      label: "Enterprise Operations Hub",
-      shortLabel: "3. Production & BOM",
-      description: "BOM scaler, reconciliation & DMC costs",
+      label: "Cook Orders & Dispatch",
+      shortLabel: "3. Cook Orders",
+      description: "Kitchen dish requests & store dispatch",
       icon: Layers,
       color: "text-[#fe932c]",
     },
