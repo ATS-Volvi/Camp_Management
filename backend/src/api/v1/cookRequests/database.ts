@@ -140,9 +140,9 @@ class CookRequestsDatabase {
                 const resolvedMeal = mealType || reqMeta[0]?.meal_type || 'Daily';
                 const { rows: issueRows } = await client.query(
                     `INSERT INTO catering_issues (camp_id, request_id, issue_date, meal_type, cook_name, issued_by, total_cost)
-                     VALUES ($1, $2, CURRENT_DATE, $3, $4, $5, $6)
+                     VALUES ($1, NULL, CURRENT_DATE, $2, $3, $4, $5)
                      RETURNING id`,
-                    [campId, requestId, resolvedMeal, cookName || 'Kitchen Staff', issuedBy || null, totalCost]
+                    [campId, resolvedMeal, cookName || 'Kitchen Staff', issuedBy || null, totalCost]
                 );
                 const issueId = issueRows[0].id;
 
