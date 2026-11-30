@@ -78,7 +78,6 @@ const cateringNavGroups: {
     items: [
       { label: "Catering Dashboard", icon: LayoutDashboard, path: "/catering/dashboard" },
       { label: "Enterprise Operations Hub", icon: Sparkles, path: "/catering/enterprise-hub" },
-      { label: "Pantry Command Center", icon: Compass, path: "/catering/pantry-command-center" },
     ],
   },
   {

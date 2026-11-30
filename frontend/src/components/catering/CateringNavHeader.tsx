@@ -39,7 +39,7 @@ export default function CateringNavHeader({
         navigate(`/mess-catering${query}`);
         break;
       case "pantry":
-        navigate(`/catering/pantry-command-center${query}`);
+        navigate(`/grocery-inventory${query}`);
         break;
       case "enterprise-hub":
         navigate(`/catering/enterprise-hub${query}`);

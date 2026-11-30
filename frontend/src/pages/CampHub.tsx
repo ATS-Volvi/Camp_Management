@@ -20,7 +20,7 @@ const tiles = [
   {
     label: "Catering Division",
     icon: UtensilsCrossed,
-    path: "/catering/pantry-command-center",
+    path: "/catering/dashboard",
     highlight: "amber",
   },
   {

@@ -21,7 +21,7 @@ const apps = [
     bgGlow: "bg-amber-500/10",
     borderAccent: "border-amber-500/30",
     internal: true,
-    path: "/catering/pantry-command-center",
+    path: "/catering/dashboard",
   },
   {
     name: "SafetyFirst LMS",
