@@ -229,7 +229,7 @@ export function useReceivePOItems() {
         if (existing) {
           await supabase
             .from("catering_stock")
-            .update({ stock_in: (existing.stock_in || 0) + item.received_qty })
+            .update({ stock_in: (Number(existing.stock_in) || 0) + (Number(item.received_qty) || 0) })
             .eq("id", existing.id);
         } else {
           await supabase.from("catering_stock").insert({

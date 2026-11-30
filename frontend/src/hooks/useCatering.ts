@@ -269,7 +269,7 @@ export function useCreateGRN() {
           if (existing) {
             await supabase
               .from("catering_stock")
-              .update({ stock_in: (existing.stock_in || 0) + item.quantity })
+              .update({ stock_in: (Number(existing.stock_in) || 0) + (Number(item.quantity) || 0) })
               .eq("id", existing.id);
           } else {
             await supabase.from("catering_stock").insert({
@@ -314,9 +314,9 @@ export function useUpdateStockDirectly() {
         .maybeSingle();
 
       if (existing) {
-        const currentIn = existing.stock_in || 0;
-        const currentOut = existing.stock_out || 0;
-        const adjustedOpening = newBalance - currentIn + currentOut;
+        const currentIn = Number(existing.stock_in) || 0;
+        const currentOut = Number(existing.stock_out) || 0;
+        const adjustedOpening = (Number(newBalance) || 0) - currentIn + currentOut;
         const { error } = await supabase
           .from("catering_stock")
           .update({
@@ -388,7 +388,7 @@ export function useCreateIssue() {
           if (existing) {
             await supabase
               .from("catering_stock")
-              .update({ stock_out: (existing.stock_out || 0) + item.issued_qty })
+              .update({ stock_out: (Number(existing.stock_out) || 0) + (Number(item.issued_qty) || 0) })
               .eq("id", existing.id);
           }
         }
