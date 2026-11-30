@@ -1,4 +1,5 @@
-import { useState, useMemo, useRef, useCallback } from "react";
+import { useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   Plus, Printer, CheckCircle, XCircle, Truck, Package, Eye, Send,
-  AlertTriangle, FileText, UtensilsCrossed, ShoppingCart, Download
+  AlertTriangle, FileText, UtensilsCrossed, ShoppingCart, Download, ChefHat
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -47,9 +48,26 @@ const statusColors: Record<string, string> = {
 
 export default function CookRequests() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [campId, setCampId] = useState<string>("");
-  const [activeTab, setActiveTab] = useState("requests");
+  const initialTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(
+    initialTab === "inventory" || initialTab === "purchase-orders" || initialTab === "kitchen"
+      ? initialTab
+      : "kitchen"
+  );
   const { data: camps } = useCamps();
+
+  useEffect(() => {
+    if (!campId && camps && camps.length > 0) {
+      setCampId(camps[0].id);
+    }
+  }, [campId, camps]);
+
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    setSearchParams({ tab: nextTab });
+  };
 
   // Create request state
   const [showCreate, setShowCreate] = useState(false);
@@ -289,13 +307,23 @@ export default function CookRequests() {
     w.print();
   };
 
+  const pendingForInventory = useMemo(
+    () => (requests || []).filter((r: any) => ["pending", "approved", "partially_issued"].includes(r.status)),
+    [requests]
+  );
+
+  const completedHistory = useMemo(
+    () => (requests || []).filter((r: any) => !["pending", "approved", "partially_issued"].includes(r.status)),
+    [requests]
+  );
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Cook Requests & Purchase Orders</h1>
+          <h1 className="text-2xl font-bold text-foreground">Cook Orders &amp; Store Dispatch</h1>
           <p className="text-muted-foreground text-sm">
-            Daily cook grocery requests, approvals, store issuance, and vendor purchase orders
+            Kitchen submits dish &amp; headcount requests; Inventory approves, dispatches groceries, and auto-deducts stock
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -310,27 +338,59 @@ export default function CookRequests() {
             </SelectContent>
           </Select>
           {campId && (
-            <Button onClick={() => setShowCreate(true)}>
-              <Plus className="mr-2 h-4 w-4" /> New Daily Request
+            <Button onClick={() => setShowCreate(true)} className="bg-amber-600 hover:bg-amber-700 text-white">
+              <Plus className="mr-2 h-4 w-4" /> New Cook Request
             </Button>
           )}
         </div>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          <TabsTrigger value="requests">Cook Requests</TabsTrigger>
-          <TabsTrigger value="purchase-orders">Purchase Orders</TabsTrigger>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
+        <TabsList className="grid w-full grid-cols-3 lg:w-auto lg:inline-grid">
+          <TabsTrigger value="kitchen" className="flex items-center gap-2">
+            <ChefHat className="h-4 w-4" /> Kitchen Request (Cook)
+          </TabsTrigger>
+          <TabsTrigger value="inventory" className="flex items-center gap-2">
+            <Truck className="h-4 w-4" /> Inventory Approval &amp; Dispatch
+            {pendingForInventory.length > 0 && (
+              <Badge variant="destructive" className="ml-1 h-5 px-1.5 text-[10px]">
+                {pendingForInventory.length}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="purchase-orders" className="flex items-center gap-2">
+            <Package className="h-4 w-4" /> Purchase Orders
+          </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="requests">
+        {/* TAB 1: KITCHEN / COOK REQUESTS */}
+        <TabsContent value="kitchen" className="space-y-4">
+          <Card className="border-amber-500/30 bg-amber-500/5">
+            <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <ChefHat className="h-4 w-4 text-amber-600" />
+                  Kitchen Order Desk
+                </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Select dishes and headcount to calculate required ingredients from recipes and send the request to the Inventory team.
+                </p>
+              </div>
+              {campId && (
+                <Button size="sm" onClick={() => setShowCreate(true)} className="bg-amber-600 hover:bg-amber-700 text-white shrink-0">
+                  <Plus className="mr-1.5 h-4 w-4" /> Send Request to Inventory
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">All Cook Requests</CardTitle>
+              <CardTitle className="text-lg">Sent Kitchen Requests</CardTitle>
             </CardHeader>
             <CardContent>
               {!campId ? (
-                <p className="text-muted-foreground text-center py-8">Select a camp to view requests</p>
+                <p className="text-muted-foreground text-center py-8">Select a camp to view or create kitchen requests</p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -340,48 +400,120 @@ export default function CookRequests() {
                       <TableHead>Lunch Count</TableHead>
                       <TableHead>Dinner Count</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Notes</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead>Dishes / Notes</TableHead>
+                      <TableHead>View</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {requests?.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={7} className="text-center text-muted-foreground">
-                          No requests found
+                        <TableCell colSpan={7} className="text-center text-muted-foreground py-6">
+                          No requests sent yet. Click &ldquo;Send Request to Inventory&rdquo; to place an order.
                         </TableCell>
                       </TableRow>
                     )}
                     {requests?.map((r: any) => (
                       <TableRow key={r.id}>
                         <TableCell>{new Date(r.request_date).toLocaleDateString()}</TableCell>
-                        <TableCell>{r.bf_head_count || r.head_count}</TableCell>
-                        <TableCell>{r.lunch_head_count || r.head_count}</TableCell>
-                        <TableCell>{r.dinner_head_count || r.head_count}</TableCell>
+                        <TableCell>{r.bf_head_count ?? r.head_count}</TableCell>
+                        <TableCell>{r.lunch_head_count ?? r.head_count}</TableCell>
+                        <TableCell>{r.dinner_head_count ?? r.head_count}</TableCell>
+                        <TableCell>
+                          <Badge className={statusColors[r.status] || ""}>
+                            {r.status === "pending"
+                              ? "Waiting for Inventory"
+                              : r.status === "completed"
+                              ? "Groceries Sent"
+                              : r.status.replace(/_/g, " ")}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[260px] truncate">{r.notes || "—"}</TableCell>
+                        <TableCell>
+                          <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
+                            <Eye className="h-3.5 w-3.5 mr-1" /> Details
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 2: INVENTORY GUY APPROVAL & DISPATCH */}
+        <TabsContent value="inventory" className="space-y-4">
+          <Card className="border-emerald-500/30 bg-emerald-500/5">
+            <CardContent className="p-4">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Truck className="h-4 w-4 text-emerald-600" />
+                Inventory Approval &amp; Store Dispatch
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Review incoming kitchen requests against warehouse stock, approve or adjust quantities, and send groceries (stock is automatically deducted on dispatch).
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                Pending Kitchen Requests
+                <Badge variant="outline">{pendingForInventory.length}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {!campId ? (
+                <p className="text-muted-foreground text-center py-8">Select a camp to manage incoming kitchen requests</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>BF</TableHead>
+                      <TableHead>Lunch</TableHead>
+                      <TableHead>Dinner</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Dishes / Notes</TableHead>
+                      <TableHead>Inventory Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pendingForInventory.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={7} className="text-center text-muted-foreground py-6">
+                          No pending kitchen requests awaiting approval or dispatch.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {pendingForInventory.map((r: any) => (
+                      <TableRow key={r.id}>
+                        <TableCell>{new Date(r.request_date).toLocaleDateString()}</TableCell>
+                        <TableCell>{r.bf_head_count ?? r.head_count}</TableCell>
+                        <TableCell>{r.lunch_head_count ?? r.head_count}</TableCell>
+                        <TableCell>{r.dinner_head_count ?? r.head_count}</TableCell>
                         <TableCell>
                           <Badge className={statusColors[r.status] || ""}>{r.status.replace(/_/g, " ")}</Badge>
                         </TableCell>
-                        <TableCell className="max-w-[200px] truncate">{r.notes}</TableCell>
+                        <TableCell className="max-w-[240px] truncate">{r.notes || "—"}</TableCell>
                         <TableCell>
-                          <div className="flex gap-1">
-                            <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
-                              <Eye className="h-3 w-3" />
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button
+                              size="sm"
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                              onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}
+                            >
+                              <Truck className="h-3.5 w-3.5 mr-1" /> Send Groceries
                             </Button>
                             {r.status === "pending" && (
-                              <>
-                                <Button size="sm" variant="default" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}>
-                                  <Truck className="h-3 w-3 mr-1" /> Send Groceries
-                                </Button>
-                                <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("approve"); }}>
-                                  <CheckCircle className="h-3 w-3 mr-1" /> Approve
-                                </Button>
-                              </>
-                            )}
-                            {(r.status === "approved" || r.status === "partially_issued") && (
-                              <Button size="sm" variant="default" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("issue"); }}>
-                                <Truck className="h-3 w-3 mr-1" /> Send Groceries
+                              <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("approve"); }}>
+                                <CheckCircle className="h-3.5 w-3.5 mr-1" /> Approve / Reject
                               </Button>
                             )}
+                            <Button size="sm" variant="ghost" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -391,6 +523,42 @@ export default function CookRequests() {
               )}
             </CardContent>
           </Card>
+
+          {campId && completedHistory.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base text-muted-foreground">Dispatched &amp; Closed History ({completedHistory.length})</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Dishes / Notes</TableHead>
+                      <TableHead>View</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {completedHistory.slice(0, 20).map((r: any) => (
+                      <TableRow key={r.id}>
+                        <TableCell>{new Date(r.request_date).toLocaleDateString()}</TableCell>
+                        <TableCell>
+                          <Badge className={statusColors[r.status] || ""}>{r.status.replace(/_/g, " ")}</Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[320px] truncate">{r.notes || "—"}</TableCell>
+                        <TableCell>
+                          <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
+                            <Eye className="h-3.5 w-3.5 mr-1" /> View
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="purchase-orders">
