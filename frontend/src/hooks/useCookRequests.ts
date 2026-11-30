@@ -56,8 +56,9 @@ export function useCreateCookRequest() {
       }
       return req;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["cook-requests"] });
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["cook-requests"] });
+      await qc.refetchQueries({ queryKey: ["cook-requests"], type: "active" });
       toast({ title: "Cook request created" });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -93,8 +94,9 @@ export function useUpdateCookRequestStatus() {
       const { error } = await supabase.from("cook_requests").update(updates).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["cook-requests"] });
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["cook-requests"] });
+      await qc.refetchQueries({ queryKey: ["cook-requests"], type: "active" });
       toast({ title: "Request status updated" });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -286,13 +288,16 @@ export function useIssueCookRequestItems() {
         shortItems: result?.shortItems ?? result?.shortItemsCount ?? 0,
       };
     },
-    onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: ["cook-requests"] });
-      qc.invalidateQueries({ queryKey: ["cook-request-items"] });
-      qc.invalidateQueries({ queryKey: ["catering-stock"] });
-      qc.invalidateQueries({ queryKey: ["catering-issues"] });
-      qc.invalidateQueries({ queryKey: ["catering-cost-summary"] });
-      qc.invalidateQueries({ queryKey: ["purchase-orders"] });
+    onSuccess: async (data) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["cook-requests"] }),
+        qc.invalidateQueries({ queryKey: ["cook-request-items"] }),
+        qc.invalidateQueries({ queryKey: ["catering-stock"] }),
+        qc.invalidateQueries({ queryKey: ["catering-issues"] }),
+        qc.invalidateQueries({ queryKey: ["catering-cost-summary"] }),
+        qc.invalidateQueries({ queryKey: ["purchase-orders"] }),
+      ]);
+      await qc.refetchQueries({ queryKey: ["cook-requests"], type: "active" });
       const msg =
         data.shortItems > 0
           ? `Groceries sent & stock deducted! ${data.shortItems} item(s) dropped below min level — Draft PO auto-generated.`
