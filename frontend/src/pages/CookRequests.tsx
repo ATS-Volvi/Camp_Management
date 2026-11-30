@@ -42,7 +42,8 @@ const statusColors: Record<string, string> = {
   rejected: "bg-destructive/10 text-destructive",
   partially_issued: "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200",
   completed: "bg-primary/10 text-primary",
-  received: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200",
+  received: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200",
+  items_missing: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200",
   sent_to_vendor: "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200",
 };
 
@@ -84,6 +85,10 @@ export default function CookRequests() {
   // Approval dialog state
   const [approvalRequestId, setApprovalRequestId] = useState<string | null>(null);
   const [approvalMode, setApprovalMode] = useState<"approve" | "issue" | "view">("view");
+
+  // Missing items dialog state (Kitchen receipt tracking)
+  const [missingDialogRequest, setMissingDialogRequest] = useState<any | null>(null);
+  const [missingNotes, setMissingNotes] = useState("");
 
   // PO dialog
   const [selectedPOId, setSelectedPOId] = useState<string | null>(null);
@@ -308,12 +313,12 @@ export default function CookRequests() {
   };
 
   const pendingForInventory = useMemo(
-    () => (requests || []).filter((r: any) => ["pending", "approved", "partially_issued"].includes(r.status)),
+    () => (requests || []).filter((r: any) => ["pending", "approved", "partially_issued", "items_missing"].includes(r.status)),
     [requests]
   );
 
   const completedHistory = useMemo(
-    () => (requests || []).filter((r: any) => !["pending", "approved", "partially_issued"].includes(r.status)),
+    () => (requests || []).filter((r: any) => !["pending", "approved", "partially_issued", "items_missing"].includes(r.status)),
     [requests]
   );
 
@@ -401,7 +406,7 @@ export default function CookRequests() {
                       <TableHead>Dinner Count</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Dishes / Notes</TableHead>
-                      <TableHead>View</TableHead>
+                      <TableHead>Receipt &amp; Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -412,29 +417,71 @@ export default function CookRequests() {
                         </TableCell>
                       </TableRow>
                     )}
-                    {requests?.map((r: any) => (
-                      <TableRow key={r.id}>
-                        <TableCell>{new Date(r.request_date).toLocaleDateString()}</TableCell>
-                        <TableCell>{r.bf_head_count ?? r.head_count}</TableCell>
-                        <TableCell>{r.lunch_head_count ?? r.head_count}</TableCell>
-                        <TableCell>{r.dinner_head_count ?? r.head_count}</TableCell>
-                        <TableCell>
-                          <Badge className={statusColors[r.status] || ""}>
-                            {r.status === "pending"
-                              ? "Waiting for Inventory"
-                              : r.status === "completed"
-                              ? "Groceries Sent"
-                              : r.status.replace(/_/g, " ")}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="max-w-[260px] truncate">{r.notes || "—"}</TableCell>
-                        <TableCell>
-                          <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
-                            <Eye className="h-3.5 w-3.5 mr-1" /> Details
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {requests?.map((r: any) => {
+                      const canTrackReceipt = r.status === "completed" || r.status === "partially_issued";
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell>{new Date(r.request_date).toLocaleDateString()}</TableCell>
+                          <TableCell>{r.bf_head_count ?? r.head_count}</TableCell>
+                          <TableCell>{r.lunch_head_count ?? r.head_count}</TableCell>
+                          <TableCell>{r.dinner_head_count ?? r.head_count}</TableCell>
+                          <TableCell>
+                            <Badge className={statusColors[r.status] || ""}>
+                              {r.status === "pending"
+                                ? "Waiting for Inventory"
+                                : r.status === "completed"
+                                ? "Groceries Sent"
+                                : r.status === "received"
+                                ? "Received by Kitchen"
+                                : r.status === "items_missing"
+                                ? "Items Missing"
+                                : r.status.replace(/_/g, " ")}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="max-w-[240px] truncate">{r.notes || "—"}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {canTrackReceipt && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                                    disabled={updateStatus.isPending}
+                                    onClick={() => updateStatus.mutate({ id: r.id, status: "received" })}
+                                  >
+                                    <CheckCircle className="h-3.5 w-3.5 mr-1" /> Received
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    onClick={() => {
+                                      setMissingDialogRequest(r);
+                                      setMissingNotes("");
+                                    }}
+                                  >
+                                    <AlertTriangle className="h-3.5 w-3.5 mr-1" /> Items Missing
+                                  </Button>
+                                </>
+                              )}
+                              {r.status === "items_missing" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300"
+                                  disabled={updateStatus.isPending}
+                                  onClick={() => updateStatus.mutate({ id: r.id, status: "received" })}
+                                >
+                                  <CheckCircle className="h-3.5 w-3.5 mr-1" /> Mark Received
+                                </Button>
+                              )}
+                              <Button size="sm" variant="outline" onClick={() => { setApprovalRequestId(r.id); setApprovalMode("view"); }}>
+                                <Eye className="h-3.5 w-3.5 mr-1" /> Details
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               )}
@@ -843,6 +890,51 @@ export default function CookRequests() {
           requests={requests}
         />
       )}
+
+      {/* ============ REPORT MISSING ITEMS DIALOG ============ */}
+      <Dialog open={!!missingDialogRequest} onOpenChange={(open) => { if (!open) setMissingDialogRequest(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5" /> Report Missing Items
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              Specify which groceries were missing or short when delivered from Inventory so the storekeeper can follow up immediately.
+            </p>
+            <Input
+              value={missingNotes}
+              onChange={(e) => setMissingNotes(e.target.value)}
+              placeholder="e.g. Missing 5 kg Rice, 2 L Cooking Oil"
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMissingDialogRequest(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              disabled={updateStatus.isPending || !missingNotes.trim()}
+              onClick={() => {
+                if (!missingDialogRequest) return;
+                const existingNotes = missingDialogRequest.notes ? `${missingDialogRequest.notes} | ` : "";
+                const updatedNotes = `${existingNotes}[MISSING ITEMS: ${missingNotes.trim()}]`;
+                updateStatus.mutate(
+                  { id: missingDialogRequest.id, status: "items_missing", notes: updatedNotes },
+                  {
+                    onSuccess: () => {
+                      setMissingDialogRequest(null);
+                      setMissingNotes("");
+                    },
+                  }
+                );
+              }}
+            >
+              <AlertTriangle className="h-4 w-4 mr-1.5" /> Submit Missing Report
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -74,12 +74,14 @@ export function useUpdateCookRequestStatus() {
       approved_by,
       issued_by,
       rejection_reason,
+      notes,
     }: {
       id: string;
       status: string;
       approved_by?: string;
       issued_by?: string;
       rejection_reason?: string;
+      notes?: string;
     }) => {
       const updates: any = { status };
       if (approved_by) {
@@ -91,6 +93,7 @@ export function useUpdateCookRequestStatus() {
         updates.issued_at = new Date().toISOString();
       }
       if (rejection_reason) updates.rejection_reason = rejection_reason;
+      if (notes !== undefined) updates.notes = notes;
       const { error } = await supabase.from("cook_requests").update(updates).eq("id", id);
       if (error) throw error;
     },
