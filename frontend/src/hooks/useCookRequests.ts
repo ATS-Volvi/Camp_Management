@@ -273,7 +273,7 @@ export function useIssueCookRequestItems() {
       mealType?: string;
       cookName?: string;
     }) => {
-      const result = await api.post<{ status: string; shortItemsCount?: number }>("/cook-requests/issue", {
+      const result = await api.post<{ status: string; shortItems?: number; shortItemsCount?: number }>("/cook-requests/issue", {
         requestId,
         campId,
         items,
@@ -283,7 +283,7 @@ export function useIssueCookRequestItems() {
       });
       return {
         status: result?.status || "completed",
-        shortItems: result?.shortItemsCount || 0,
+        shortItems: result?.shortItems ?? result?.shortItemsCount ?? 0,
       };
     },
     onSuccess: (data) => {
