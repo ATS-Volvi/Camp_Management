@@ -18,6 +18,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { useCamps } from "@/hooks/useInventory";
 import { useMealMenuTemplates, useCateringStock, useIngredients } from "@/hooks/useCatering";
+import { useAllMenuDishRecipes } from "@/hooks/useMenuDishes";
 import { DISH_RECIPES } from "@/data/dishRecipes";
 import { matchesDishIngredient } from "@/pages/MessCatering";
 import {
@@ -96,6 +97,7 @@ export default function CookRequests() {
 
   const { data: requests } = useCookRequests(campId || undefined);
   const { data: ingredientsMaster = [] } = useIngredients();
+  const { data: dbRecipes } = useAllMenuDishRecipes();
   const { data: bfTemplates } = useMealMenuTemplates("Breakfast");
   const { data: lunchTemplates } = useMealMenuTemplates("Lunch");
   const { data: dinnerTemplates } = useMealMenuTemplates("Dinner");
@@ -109,17 +111,26 @@ export default function CookRequests() {
   const updatePOStatus = useUpdatePurchaseOrderStatus();
   const receivePO = useReceivePOItems();
 
-  const dishOptions = useMemo(
-    () =>
-      Object.keys(DISH_RECIPES)
-        .map((k) => ({
-          key: k,
-          label: k.replace(/\b\w/g, (c) => c.toUpperCase()),
-          ingredientsCount: DISH_RECIPES[k].length,
-        }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    []
-  );
+  const dishOptions = useMemo(() => {
+    const merged: Record<string, { key: string; label: string; ingredientsCount: number }> = {};
+    Object.keys(DISH_RECIPES).forEach((k) => {
+      merged[k] = {
+        key: k,
+        label: k.replace(/\b\w/g, (c) => c.toUpperCase()),
+        ingredientsCount: DISH_RECIPES[k].length,
+      };
+    });
+    (dbRecipes?.list || []).forEach((d) => {
+      if (d.ingredients.length > 0) {
+        merged[d.key] = {
+          key: d.key,
+          label: d.name,
+          ingredientsCount: d.ingredients.length,
+        };
+      }
+    });
+    return Object.values(merged).sort((a, b) => a.label.localeCompare(b.label));
+  }, [dbRecipes]);
 
   const campStockByIngredient = useMemo(() => {
     const map: Record<string, number> = {};
@@ -129,12 +140,31 @@ export default function CookRequests() {
     return map;
   }, [stock]);
 
-  // Generate items from either Dish Recipes + Headcount OR Meal Templates
+  // Generate items from either Dish Recipes (live DB first, fallback DISH_RECIPES) + Headcount OR Meal Templates
   const generatedItems = useMemo(() => {
     const items: any[] = [];
     if (requestMode === "dish") {
       dishEntries.forEach((entry) => {
         if (!entry.dishKey || !entry.headCount || entry.headCount <= 0) return;
+        const dbMatch = dbRecipes?.byKey[entry.dishKey.toLowerCase()];
+        if (dbMatch && dbMatch.ingredients.length > 0) {
+          dbMatch.ingredients.forEach((dbIng) => {
+            const baseReq = Math.ceil(dbIng.qty_per_person * entry.headCount * 100) / 100;
+            items.push({
+              ingredient_id: dbIng.ingredient_id,
+              meal_type: entry.mealType,
+              dish_name: dbMatch.name,
+              qty_per_person: dbIng.qty_per_person,
+              required_qty: baseReq,
+              unit_cost: dbIng.unit_cost,
+              name: dbIng.name,
+              unit: dbIng.unit,
+              category: dbIng.category,
+              headCount: entry.headCount,
+            });
+          });
+          return;
+        }
         const recipe = DISH_RECIPES[entry.dishKey] || [];
         recipe.forEach((ri) => {
           const exact = ingredientsMaster.find(
@@ -182,7 +212,7 @@ export default function CookRequests() {
     addMealItems(lunchTemplates, "Lunch", lunchCount);
     addMealItems(dinnerTemplates, "Dinner", dinnerCount);
     return items;
-  }, [requestMode, dishEntries, ingredientsMaster, bfTemplates, lunchTemplates, dinnerTemplates, bfCount, lunchCount, dinnerCount]);
+  }, [requestMode, dishEntries, ingredientsMaster, dbRecipes, bfTemplates, lunchTemplates, dinnerTemplates, bfCount, lunchCount, dinnerCount]);
 
   // Consolidated grocery list (merge same ingredients across dishes/meals, applying any manual qty overrides)
   const consolidatedItems = useMemo(() => {

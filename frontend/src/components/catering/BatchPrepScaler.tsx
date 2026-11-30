@@ -8,6 +8,7 @@ import {
 import { DISH_RECIPES, RecipeIngredient } from "@/data/dishRecipes";
 import { matchesDishIngredient } from "@/pages/MessCatering";
 import { useIngredients } from "@/hooks/useCatering";
+import { useAllMenuDishRecipes } from "@/hooks/useMenuDishes";
 import { useCreateCookRequest } from "@/hooks/useCookRequests";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,7 @@ export default function BatchPrepScaler({ campId, stock = [] }: BatchPrepScalerP
   const navigate = useNavigate();
   const { user } = useAuth();
   const { data: ingredientsMaster = [] } = useIngredients();
+  const { data: dbRecipes } = useAllMenuDishRecipes();
   const createCookRequest = useCreateCookRequest();
 
   const [globalSyncPax, setGlobalSyncPax] = useState<number>(500);
@@ -75,17 +77,31 @@ export default function BatchPrepScaler({ campId, stock = [] }: BatchPrepScalerP
   // Per-dish, per-ingredient qty_per_person override: `${batchId}::${ingName}` -> number
   const [perPersonOverrides, setPerPersonOverrides] = useState<Record<string, number>>({});
 
-  // All sorted recipes
+  // All sorted recipes (live DB dishes + static fallback)
   const allDishes = useMemo(() => {
-    return Object.keys(DISH_RECIPES)
-      .map((key) => ({
+    const merged: Record<string, { id: string; name: string; category: (typeof DISH_CATEGORIES)[number]; ingredientsCount: number; fromDb: boolean }> = {};
+    Object.keys(DISH_RECIPES).forEach((key) => {
+      merged[key] = {
         id: key,
         name: formatDishTitle(key),
         category: categorizeDish(key),
         ingredientsCount: DISH_RECIPES[key]?.length || 0,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, []);
+        fromDb: false,
+      };
+    });
+    (dbRecipes?.list || []).forEach((d) => {
+      if (d.ingredients.length > 0) {
+        merged[d.key] = {
+          id: d.key,
+          name: d.name,
+          category: d.meal_type === "Breakfast" ? "Breakfast" : categorizeDish(d.key),
+          ingredientsCount: d.ingredients.length,
+          fromDb: true,
+        };
+      }
+    });
+    return Object.values(merged).sort((a, b) => a.name.localeCompare(b.name));
+  }, [dbRecipes]);
 
   const filteredDishes = useMemo(() => {
     return allDishes.filter((d) => {
@@ -123,39 +139,67 @@ export default function BatchPrepScaler({ campId, stock = [] }: BatchPrepScalerP
     };
   };
 
-  // Compute per-dish scaled ingredients
+  // Compute per-dish scaled ingredients (preferring live DB menu_dishes + menu_dish_ingredients)
   const scaledBatches = useMemo(() => {
     return dishBatches.map((batch) => {
-      const recipe = DISH_RECIPES[batch.dishKey.toLowerCase()] || [];
-      const items = recipe.map((ri: RecipeIngredient) => {
-        const overrideKey = `${batch.id}::${ri.name}`;
-        const qtyPerPerson =
-          perPersonOverrides[overrideKey] !== undefined
-            ? perPersonOverrides[overrideKey]
-            : ri.qty_per_person;
-        const scaledQty = Math.ceil(qtyPerPerson * batch.pax * 100) / 100;
-        const meta = matchIngredientMeta(ri.name, ri.unit);
-        const estCost = scaledQty * meta.unitCost;
-        return {
-          name: ri.name,
-          masterName: meta.masterName,
-          unit: meta.unit,
-          defaultQtyPerPerson: ri.qty_per_person,
-          qtyPerPerson,
-          scaledQty,
-          stockAvailable: meta.balance,
-          ingredientId: meta.ingredientId,
-          unitCost: meta.unitCost,
-          estCost,
-          isOverridden: perPersonOverrides[overrideKey] !== undefined,
-        };
-      });
+      const dbMatch = dbRecipes?.byKey[batch.dishKey.toLowerCase()];
+      const useDb = dbMatch && dbMatch.ingredients.length > 0;
+
+      const items = useDb
+        ? dbMatch.ingredients.map((dbIng) => {
+            const overrideKey = `${batch.id}::${dbIng.name}`;
+            const qtyPerPerson =
+              perPersonOverrides[overrideKey] !== undefined
+                ? perPersonOverrides[overrideKey]
+                : dbIng.qty_per_person;
+            const scaledQty = Math.ceil(qtyPerPerson * batch.pax * 100) / 100;
+            const stockRow = (stock || []).find((s: any) => s.ingredient_id === dbIng.ingredient_id);
+            const stockAvailable = Number(stockRow?.balance ?? 0);
+            const unitCost = dbIng.unit_cost || Number(stockRow?.ingredients?.unit_cost || 0);
+            const estCost = scaledQty * unitCost;
+            return {
+              name: dbIng.name,
+              masterName: dbIng.name,
+              unit: dbIng.unit,
+              defaultQtyPerPerson: dbIng.qty_per_person,
+              qtyPerPerson,
+              scaledQty,
+              stockAvailable,
+              ingredientId: dbIng.ingredient_id,
+              unitCost,
+              estCost,
+              isOverridden: perPersonOverrides[overrideKey] !== undefined,
+            };
+          })
+        : (DISH_RECIPES[batch.dishKey.toLowerCase()] || []).map((ri: RecipeIngredient) => {
+            const overrideKey = `${batch.id}::${ri.name}`;
+            const qtyPerPerson =
+              perPersonOverrides[overrideKey] !== undefined
+                ? perPersonOverrides[overrideKey]
+                : ri.qty_per_person;
+            const scaledQty = Math.ceil(qtyPerPerson * batch.pax * 100) / 100;
+            const meta = matchIngredientMeta(ri.name, ri.unit);
+            const estCost = scaledQty * meta.unitCost;
+            return {
+              name: ri.name,
+              masterName: meta.masterName,
+              unit: meta.unit,
+              defaultQtyPerPerson: ri.qty_per_person,
+              qtyPerPerson,
+              scaledQty,
+              stockAvailable: meta.balance,
+              ingredientId: meta.ingredientId,
+              unitCost: meta.unitCost,
+              estCost,
+              isOverridden: perPersonOverrides[overrideKey] !== undefined,
+            };
+          });
       const dishTotalCost = items.reduce((sum, i) => sum + i.estCost, 0);
       const costPerPax = batch.pax > 0 ? dishTotalCost / batch.pax : 0;
       const readyCount = items.filter((i) => i.stockAvailable >= i.scaledQty).length;
       return {
         ...batch,
-        title: formatDishTitle(batch.dishKey),
+        title: useDb ? dbMatch.name : formatDishTitle(batch.dishKey),
         category: categorizeDish(batch.dishKey),
         items,
         dishTotalCost,
@@ -163,7 +207,7 @@ export default function BatchPrepScaler({ campId, stock = [] }: BatchPrepScalerP
         readyCount,
       };
     });
-  }, [dishBatches, perPersonOverrides, stock, ingredientsMaster]);
+  }, [dishBatches, perPersonOverrides, stock, ingredientsMaster, dbRecipes]);
 
   // Consolidated store list across all selected dishes
   const aggregatedIngredients = useMemo(() => {
