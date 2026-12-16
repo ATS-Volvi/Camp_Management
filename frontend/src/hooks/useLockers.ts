@@ -19,7 +19,7 @@ export async function loadLockerBilling() {
 export function useLockerData() {
  return useQuery({queryKey:['locker-data'],queryFn:async()=> {
  const [lockers,allocations,events,configs,charges,camps,blocks,rooms,floors] = await Promise.all([
- lockerPages('lockers'),lockerPages('locker_allocations'),lockerPages('locker_events'),lockerPages('locker_configuration'),lockerPages('locker_charge_transactions'),lockerPages('camps'),lockerPages('buildings'),lockerPages('rooms'),lockerPages('block_floors')]);
+ lockerPages('lockers'),lockerPages('locker_allocations'),lockerPages('locker_events'),lockerPages('locker_configuration'),lockerPages('locker_charge_transactions'),lockerPages('camps'),lockerPages('buildings'),lockerPages('rooms'),lockerPages('block_floors').catch(()=>[])]);
  return {lockers,allocations,events,configs,charges,camps,blocks,rooms,floors};
  }});
 }
